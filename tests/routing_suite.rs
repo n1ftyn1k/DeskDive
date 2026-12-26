@@ -1880,6 +1880,7 @@ async fn equivalent_live_routes_share_the_probed_endpoint_and_normalized_model()
             kind = "gemini-live"
             endpoint = "{endpoint}"
             api_key_env = "CARGO_PKG_NAME"
+            voice = "Kore"
             [providers.mic]
             kind = "gemini-live"
             endpoint = "{endpoint}ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
@@ -1910,6 +1911,10 @@ async fn equivalent_live_routes_share_the_probed_endpoint_and_normalized_model()
             let frame = ws.next().await.unwrap().unwrap();
             let setup: Value = serde_json::from_slice(&frame.into_data()).unwrap();
             assert_eq!(setup["setup"]["model"], format!("models/{model}"));
+            assert_eq!(
+                setup["setup"]["generationConfig"]["speechConfig"],
+                serde_json::json!({"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":"Kore"}}})
+            );
         };
         let mut brain = bundle.brain.open(ctx(), stream::pending().boxed());
         tokio::select! {
@@ -2512,6 +2517,11 @@ async fn doctor_auth_attempts_each_realtime_route_once_and_never_prints_credenti
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join("config.toml");
+        let voice = if adapter == "gemini-live" {
+            r#"voice="Kore""#
+        } else {
+            ""
+        };
         std::fs::write(
             &path,
             format!(
@@ -2524,6 +2534,7 @@ async fn doctor_auth_attempts_each_realtime_route_once_and_never_prints_credenti
             api_key_env="TEST_AUTH"
             endpoint="ws://{}"
             model="fixture"
+            {voice}
         "#,
                 listener.local_addr().unwrap()
             ),
@@ -2583,6 +2594,11 @@ async fn doctor_auth_attempts_each_realtime_route_once_and_never_prints_credenti
                     assert_eq!(
                         setup["setup"]["generationConfig"]["mediaResolution"],
                         "MEDIA_RESOLUTION_HIGH"
+                    );
+                    assert_eq!(
+                        setup["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]
+                            ["voiceName"],
+                        "Kore"
                     );
                     assert!(setup["setup"].get("systemInstruction").is_none());
                     ws.send(Message::text(r#"{"setupComplete":{}}"#))

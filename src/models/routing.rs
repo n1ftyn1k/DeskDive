@@ -257,7 +257,7 @@ pub(crate) async fn probe_socket(
                 let (_, model) = brain::gemini_live::route(profile)?;
                 let setup = serde_json::json!({"setup":{
                     "model":format!("models/{model}"),
-                    "generationConfig":brain::gemini_live::generation_config(vision)?
+                    "generationConfig":brain::gemini_live::generation_config(vision, profile.voice.as_deref())?
                 }});
                 send(&mut socket, setup).await?;
                 let ack = receive_live(&mut socket).await?;

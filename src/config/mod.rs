@@ -379,6 +379,8 @@ pub struct ProviderConfig {
     pub reasoning_effort: Option<String>,
     pub vision_max_edge: Option<u32>,
     pub vision_detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
     pub cache: Option<ProviderCacheConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
@@ -906,6 +908,7 @@ impl ProviderConfig {
             reasoning_effort: self.reasoning_effort.clone(),
             timeout_secs: self.timeout_secs,
             vision_max_edge: self.vision_max_edge,
+            voice: self.voice.clone(),
         }
     }
 
@@ -929,6 +932,7 @@ impl ProviderConfig {
             self.endpoint.as_deref(),
             self.reasoning_effort.as_deref(),
             self.vision_detail.as_deref(),
+            self.voice.as_deref(),
             self.transcription_language.as_deref(),
             cache.and_then(|c| c.prompt_cache_key.as_deref()),
             cache.and_then(|c| c.keep_alive.as_deref()),
@@ -967,6 +971,18 @@ impl ProviderConfig {
                 || crate::models::WireProtocol::from_name(protocol).is_none())
         {
             return Err(invalid("Unsupported wire protocol"));
+        }
+        if let Some(voice) = &self.voice {
+            if voice.is_empty() || voice.trim() != voice {
+                return Err(invalid("Invalid voice name"));
+            }
+            if crate::models::Catalog::builtin().resolve_protocol(self)?
+                != crate::models::WireProtocol::GeminiLive
+            {
+                return Err(invalid(
+                    "Remove voice: only Gemini Live providers support it",
+                ));
+            }
         }
         if let Some(endpoint) = &self.endpoint {
             let url = url::Url::parse(endpoint).map_err(|_| invalid("Invalid endpoint"))?;

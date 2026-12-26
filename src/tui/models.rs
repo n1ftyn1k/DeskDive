@@ -613,6 +613,13 @@ impl ProviderForm {
         if self.secret.is_some() {
             attach_reference(&mut p)
         }
+        // The form has no voice field, so drop one that the saved protocol rejects.
+        if Catalog
+            .resolve_protocol(&p)
+            .is_ok_and(|protocol| protocol != WireProtocol::GeminiLive)
+        {
+            p.voice = None
+        }
         p
     }
     pub fn render(&self, page: &mut Page) {

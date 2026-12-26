@@ -2,7 +2,7 @@ use deskdive::{
     config::{
         AppConfig, ConfigOriginTrust, CredentialsStore, EnvFileStore, ModelEdit, ProviderConfig,
         SecretSource, SecretValue,
-        legacy::to_routing_config,
+        legacy::{normalize_v03, to_routing_config},
         load_with_trust,
         migrate::{apply_migration, preview_legacy_toml},
         persist::{save_model_edit, save_runtime_settings_patch},
@@ -1018,6 +1018,56 @@ fn public_http_metadata_and_language_survive_resolution_but_not_legacy_projectio
     for invalid in ["", " ", "en--US", "en US", "a/b"] {
         assert!(AppConfig::from_toml_str(&source.replace("pt-BR", invalid)).is_err());
     }
+}
+
+#[test]
+fn voice_belongs_to_gemini_live_providers_and_survives_every_projection() {
+    let parse = |fields: &str| {
+        AppConfig::from_toml_str(&format!(
+            "[routing]\nbrain = 'live'\n[providers.live]\nmodel = 'fixture'\n{fields}"
+        ))
+    };
+    for fields in [
+        "kind = 'gemini-live'",
+        "kind = 'gemini'",
+        "kind = 'custom'\nprotocol = 'gemini-live'\nendpoint = 'ws://127.0.0.1:1'",
+    ] {
+        let app = parse(&format!("{fields}\nvoice = 'Kore'")).unwrap();
+        assert_eq!(app.providers["live"].voice.as_deref(), Some("Kore"));
+        assert_eq!(
+            AppConfig::from_toml_str(&toml::to_string(&app).unwrap()).unwrap(),
+            app
+        );
+        for invalid in ["", "  ", " Kore"] {
+            assert!(parse(&format!("{fields}\nvoice = '{invalid}'")).is_err());
+        }
+        let unset = parse(fields).unwrap();
+        let saved = toml::to_string(&unset.providers["live"]).unwrap();
+        assert!(!saved.contains("voice"));
+    }
+    for fields in [
+        "kind = 'gemini-http'",
+        "kind = 'gemini'\nendpoint = 'https://example.com'",
+        "kind = 'openai-compat'\nendpoint = 'https://example.com'",
+    ] {
+        parse(fields).unwrap();
+        let error = parse(&format!("{fields}\nvoice = 'Kore'")).unwrap_err();
+        assert!(error.to_string().contains("Gemini Live"), "{error}");
+    }
+
+    let app = parse("kind = 'gemini-live'\nvoice = 'Kore'").unwrap();
+    let legacy = to_routing_config(&app, None).unwrap();
+    assert_eq!(
+        legacy.profiles[&legacy.routing.brain].voice.as_deref(),
+        Some("Kore")
+    );
+    let upgraded = normalize_v03(&legacy).unwrap();
+    assert_eq!(
+        upgraded.providers[upgraded.routing.brain.provider()]
+            .voice
+            .as_deref(),
+        Some("Kore")
+    );
 }
 
 #[test]

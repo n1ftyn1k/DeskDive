@@ -54,13 +54,19 @@ struct GeminiLive {
 }
 
 /// Only `original` leaves the resolution up to Gemini Live.
-pub(in crate::models) fn generation_config(vision: media::Vision) -> Result<Value, ModelError> {
+pub(in crate::models) fn generation_config(
+    vision: media::Vision,
+    voice: Option<&str>,
+) -> Result<Value, ModelError> {
     let mut config = json!({"responseModalities":["AUDIO"]});
     match vision.validate()?.image_detail.as_str() {
         "low" => config["mediaResolution"] = json!("MEDIA_RESOLUTION_LOW"),
         "original" => {}
         "auto" | "high" => config["mediaResolution"] = json!("MEDIA_RESOLUTION_HIGH"),
         _ => unreachable!("validated vision detail"),
+    }
+    if let Some(name) = voice {
+        config["speechConfig"] = json!({"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":name}}});
     }
     Ok(config)
 }
@@ -117,7 +123,7 @@ impl Live {
                 .cache
                 .as_ref()
                 .is_some_and(|c| c.gemini_prefix == Some(true)),
-            generation_config: generation_config(vision)?,
+            generation_config: generation_config(vision, profile.voice.as_deref())?,
         };
         Ok(Self::with_wire(transport, wire, motor, false, profile))
     }
@@ -327,7 +333,7 @@ mod tests {
         let wire = GeminiLive {
             model: "models/live".into(),
             stable_prefix: false,
-            generation_config: generation_config(media::Vision::default()).unwrap(),
+            generation_config: generation_config(media::Vision::default(), None).unwrap(),
         };
         let prefix = EpochSnapshot {
             execution_mode: ExecutionMode::Guide,
@@ -452,7 +458,7 @@ mod tests {
         let mut wire = GeminiLive {
             model: "models/gemini-4-live".into(),
             stable_prefix: false,
-            generation_config: generation_config(media::Vision::default()).unwrap(),
+            generation_config: generation_config(media::Vision::default(), None).unwrap(),
         };
         let events = wire
             .decode(
@@ -483,7 +489,7 @@ mod tests {
         let wire = GeminiLive {
             model: "models/gemini-4-live".into(),
             stable_prefix: true,
-            generation_config: generation_config(media::Vision::default()).unwrap(),
+            generation_config: generation_config(media::Vision::default(), None).unwrap(),
         };
         let prefix = crate::models::exchange::interactive::tests::snapshot_with_memory();
         let instructions = |setup: &Value| {
@@ -521,10 +527,13 @@ mod tests {
     #[test]
     fn vision_detail_defaults_to_high_and_omits_original() {
         let config = |detail: &str| {
-            generation_config(media::Vision {
-                image_detail: detail.into(),
-                ..Default::default()
-            })
+            generation_config(
+                media::Vision {
+                    image_detail: detail.into(),
+                    ..Default::default()
+                },
+                None,
+            )
         };
         for detail in ["auto", "high"] {
             assert_eq!(
